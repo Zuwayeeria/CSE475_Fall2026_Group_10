@@ -25,7 +25,7 @@
 
 ### Results Summary (Held-Out Test Set, $N = 2{,}000$)
 
-Both models were fine-tuned for **15 epochs** (early stopping disabled to observe full overfitting dynamics) on **Kaggle Tesla T4 (x2)** GPUs (`SEED = 42`, `LR = 2e-5`, effective batch size `32`, `MAX_LENGTH = 128`), with `load_best_model_at_end=True` reloading each model's peak validation Macro F1 checkpoint (**Epoch 9** for mBERT, **Epoch 8** for DeBERTa-v3) prior to test evaluation.
+Both models were fine-tuned for **15 epochs** (early stopping disabled to observe full overfitting dynamics) on **Kaggle Tesla T4 (x2)** GPUs (`SEED = 42`, `LR = 2e-5`, effective batch size `16`, `MAX_LENGTH = 128`), with `load_best_model_at_end=True` reloading each model's peak validation Macro F1 checkpoint (**Epoch 9** for mBERT, **Epoch 8** for DeBERTa-v3) prior to test evaluation.
 
 | Model | Hugging Face ID | Parameters | Test Accuracy (%) | Macro Precision (%) | Macro Recall (%) | Macro F1 (%) | Weighted F1 (%) | Train Time (s) | Hardware | >70% Req |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: |
