@@ -19,7 +19,7 @@
 - **Assigned Dataset:** [`dair-ai/emotion`](https://huggingface.co/datasets/dair-ai/emotion) (`split` configuration — 16,000 train / 2,000 validation / 2,000 test)
 - **Task:** Multi-class Emotion / Sentiment Classification (6 classes: `sadness`, `joy`, `love`, `anger`, `fear`, `surprise`)
 - **Language:** English
-- **Public Kaggle Notebook:** [CSE475_Fall2026_Group_10 on Kaggle](https://www.kaggle.com/code/sifatbin/cse475-fall2026-group10)
+- **Public Kaggle Notebook:** [CSE475_Fall2026_Group_10 on Kaggle](https://www.kaggle.com/code/sifatbin/cse475-fall2026-group-10)
 
 ---
 
@@ -69,11 +69,11 @@ CSE475_Fall2026_Group_10/
 ### How to Reproduce
 
 1. **On Kaggle (Recommended):**
-   - Open the [public Kaggle notebook](https://www.kaggle.com/code/sifatbin/cse475-fall2026-group10).
+   - Open the [public Kaggle notebook](https://www.kaggle.com/code/sifatbin/cse475-fall2026-group-10).
    - Click **Copy & Edit**, enable **Accelerator = GPU T4 x2** and **Internet = On**, and run **Save Version → Save & Run All**.
 2. **Locally:**
    ```bash
-   git clone https://github.com/<YOUR_USERNAME>/CSE475_Fall2026_Group_10.git
+   git clone https://github.com/Zuwayeeria/CSE475_Fall2026_Group_10.git
    cd CSE475_Fall2026_Group_10
    pip install -r requirements.txt
    jupyter notebook notebooks/CSE475_Fall2026_Group_10.ipynb
