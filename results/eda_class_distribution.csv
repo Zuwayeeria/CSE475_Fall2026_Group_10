@@ -1,0 +1,19 @@
+Split,Emotion,Count,Percentage (%)
+Train,sadness,4666,29.16
+Train,joy,5362,33.51
+Train,love,1304,8.15
+Train,anger,2159,13.49
+Train,fear,1937,12.11
+Train,surprise,572,3.58
+Validation,sadness,550,27.5
+Validation,joy,704,35.2
+Validation,love,178,8.9
+Validation,anger,275,13.75
+Validation,fear,212,10.6
+Validation,surprise,81,4.05
+Test,sadness,581,29.05
+Test,joy,695,34.75
+Test,love,159,7.95
+Test,anger,275,13.75
+Test,fear,224,11.2
+Test,surprise,66,3.3

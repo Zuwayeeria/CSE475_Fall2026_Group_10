@@ -1,0 +1,393 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{balance}
+
+\graphicspath{{../../results/}}
+
+\begin{document}
+
+\title{Transformer-Based Multi-Class Emotion Classification on English Tweets: A Comparative Study of mBERT and DeBERTa-v3}
+
+\author{
+\IEEEauthorblockN{Zuwayeeria Binte Sharif}
+\IEEEauthorblockA{Student ID: 2023-2-60-279 \quad|\quad Section 3 \quad|\quad Group\_10\\
+Department of Computer Science and Engineering\\
+East West University, Dhaka, Bangladesh\\
+Course: CSE475 (Fall 2026) --- Instructor: Dr. Mohammad Rifat Ahmmad Rashid}
+% Add any remaining group member \IEEEauthorblockN / \IEEEauthorblockA blocks here before final compilation
+}
+
+\maketitle
+
+\begin{abstract}
+Fine-grained emotion classification on short social media posts is substantially more challenging than binary sentiment analysis due to overlapping affective states, informal syntax, and severe class imbalance. This study presents a controlled comparative evaluation of two transformer architectures on the six-class English Twitter dataset \texttt{dair-ai/emotion} (\textit{sadness}, \textit{joy}, \textit{love}, \textit{anger}, \textit{fear}, and \textit{surprise}): the multilingual baseline \texttt{bert-base-multilingual-cased} (mBERT, 177.9M parameters) and the English-specialized \texttt{microsoft/deberta-v3-base} (DeBERTa-v3, 184.4M parameters). Applying strict train-only deduplication and cross-split leakage removal reduced the training split from 16,000 to 15,923 clean tweets while preserving the official 2,000-sample validation and test splits intact. Both models were fine-tuned for 15 epochs under identical optimization schedules on dual Kaggle Tesla T4 GPUs. On the held-out test set, DeBERTa-v3 achieved higher overall accuracy (93.15\% vs.\ 92.60\%), weighted F1 (93.15\% vs.\ 92.71\%), macro precision (88.63\% vs.\ 87.18\%), and per-class F1 on five of six emotions, while macro F1 remained virtually tied (88.42\% vs.\ 88.45\%) due to the 66-sample \textit{surprise} minority class. Extended 15-epoch trajectories further revealed a pronounced validation loss-versus-F1 miscalibration paradox alongside a lexical-overlap ceiling caused by distant-supervision label noise.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Emotion Classification, Transformers, mBERT, DeBERTa-v3, Twitter NLP, Class Imbalance, Error Analysis
+\end{IEEEkeywords}
+
+\section{Introduction}
+Automated affect recognition from microblogging platforms such as Twitter (now X) underpins applications in mental health screening, brand monitoring, customer support triage, and computational social science~\cite{saravia2018carer}. Unlike coarse binary polarity classification (\textit{positive} versus \textit{negative}), multi-class emotion recognition requires models to separate closely related emotional states within the same valence polarity---for instance, distinguishing \textit{joy} from \textit{love}, or separating \textit{anger}, \textit{fear}, and \textit{sadness} in brief, context-sparse utterances. Tweets also exhibit colloquial abbreviations, missing punctuation, and distant-supervision ambiguity, all of which challenge bag-of-words and static-embedding baselines.
+
+Pre-trained transformer encoders have become the standard foundation for fine-grained text classification because self-attention captures long-range syntactic cues and negation scope~\cite{devlin2019bert,wolf2020transformers}. However, model architectures differ markedly in vocabulary allocation, positional encoding, and pre-training objectives. Multilingual encoders such as mBERT distribute a 119.5K-token WordPiece vocabulary and representational capacity across 104 languages~\cite{devlin2019bert}, whereas modern English-focused encoders such as DeBERTa-v3 allocate a dedicated 128K SentencePiece vocabulary, disentangled content-position attention, and Replaced Token Detection (RTD) pre-training~\cite{he2023debertav3}.
+
+For our CSE475 Machine Learning final project (Fall 2026, Section~3, \texttt{Group\_10}), the objectives are threefold:
+\begin{enumerate}
+    \item Conduct a rigorous data-quality audit and leakage-free preprocessing pipeline on \texttt{dair-ai/emotion} without altering the official evaluation benchmarks.
+    \item Fine-tune and evaluate the mandatory multilingual baseline (mBERT) against an approved English-specialized transformer (DeBERTa-v3) under shared hyperparameters, surpassing the course threshold of 70\% test accuracy and macro F1.
+    \item Diagnose training dynamics across a full 15-epoch trajectory, quantify model agreement, and analyze residual errors via confusion matrices and qualitative tweet inspection.
+\end{enumerate}
+
+\section{Dataset Description \& Exploratory Data Analysis}
+
+\subsection{Dataset Source and Official Splits}
+We use the \texttt{dair-ai/emotion} dataset (\texttt{split} configuration) introduced by Saravia et al.~\cite{saravia2018carer}, hosted on Hugging Face. Each instance is an English tweet annotated with one of six basic emotions: \texttt{0: sadness}, \texttt{1: joy}, \texttt{2: love}, \texttt{3: anger}, \texttt{4: fear}, and \texttt{5: surprise}. The corpus provides official non-overlapping splits of 16,000 training, 2,000 validation, and 2,000 test examples (20,000 total).
+
+\subsection{Class Imbalance Analysis}
+As shown in Table~\ref{tab:class_dist} and Fig.~\ref{fig:eda_class}, the dataset exhibits substantial class imbalance that remains consistent across all three splits. In the raw training set, \textit{joy} (33.51\%) and \textit{sadness} (29.16\%) account for 62.67\% of all examples, whereas \textit{love} (8.15\%) and \textit{surprise} (3.58\%, only 572 training rows and 66 test rows) are heavily underrepresented---creating an imbalance ratio of $9.37:1$ between \textit{joy} and \textit{surprise}. Because macro-averaged F1 weights all six classes equally, minority-class variance exerts disproportionate leverage on overall macro F1.
+
+\begin{table}[!t]
+\centering
+\caption{Raw Class Distribution Across Official Splits of \texttt{dair-ai/emotion}}
+\label{tab:class_dist}
+\footnotesize
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+\multirow{2}{*}{\textbf{Emotion}} & \multicolumn{2}{c}{\textbf{Train (16,000)}} & \multicolumn{2}{c}{\textbf{Val (2,000)}} & \multicolumn{2}{c}{\textbf{Test (2,000)}} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7}
+ & \textbf{Count} & \textbf{Share} & \textbf{Count} & \textbf{Share} & \textbf{Count} & \textbf{Share} \\
+\midrule
+sadness  & 4,666 & 29.16\% & 550 & 27.50\% & 581 & 29.05\% \\
+joy      & 5,362 & 33.51\% & 704 & 35.20\% & 695 & 34.75\% \\
+love     & 1,304 &  8.15\% & 178 &  8.90\% & 159 &  7.95\% \\
+anger    & 2,159 & 13.49\% & 275 & 13.75\% & 275 & 13.75\% \\
+fear     & 1,937 & 12.11\% & 212 & 10.60\% & 224 & 11.20\% \\
+surprise &   572 &  3.58\% &  81 &  4.05\% &  66 &  3.30\% \\
+\midrule
+\textbf{Total} & \textbf{16,000} & \textbf{100.0\%} & \textbf{2,000} & \textbf{100.0\%} & \textbf{2,000} & \textbf{100.0\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{eda_class_distribution.png}
+\caption{Raw training class counts (left) and normalized class proportions across the train, validation, and test splits (right), highlighting the $9.37:1$ imbalance between \textit{joy} and \textit{surprise}.}
+\label{fig:eda_class}
+\end{figure*}
+
+\subsection{Data Quality Audit and Length Distribution}
+Before preprocessing, we audited all three splits for missing values, ultra-short strings, duplicate texts, conflicting labels, cross-split leakage, and residual web-scraping noise. Table~\ref{tab:quality_audit} summarizes the structural audit. While there are zero null or empty texts, the training split contains 1 exact `(text, label)` duplicate and 30 unique texts assigned conflicting emotion labels (60 rows total), alongside 5 exact text overlaps with validation and 11 with test (16 cross-split leakage rows). Furthermore, pattern scanning detected 7 stray URLs in training (1 in validation) and leftover HTML entity tokens without ampersands (e.g., \texttt{hellip}, \texttt{amp}, \texttt{quot}) in 79 training, 11 validation, and 14 test tweets.
+
+\begin{table}[!t]
+\centering
+\caption{Exploratory Data Quality Audit on Raw Splits}
+\label{tab:quality_audit}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Quality Check} & \textbf{Train} & \textbf{Validation} & \textbf{Test} \\
+\midrule
+Total Rows                         & 16,000 & 2,000 & 2,000 \\
+Null / Empty Texts                 & 0 / 0  & 0 / 0 & 0 / 0 \\
+Ultra-Short Texts ($<3$ words)     & 8      & 1     & 0     \\
+Exact Duplicates (text + label)    & 1      & 0     & 0     \\
+Duplicate Unique Texts             & 31     & 2     & 0     \\
+Conflicting-Label Unique Texts     & 30     & 2     & 0     \\
+Cross-Split Overlap with Train     & ---    & 5     & 11    \\
+Stray URLs (\texttt{http}/\texttt{www}) & 7 & 1     & 0     \\
+Leftover HTML Tokens (\texttt{hellip}, \texttt{amp}, etc.) & 79 & 11 & 14 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Word-length analysis on the training set (Fig.~\ref{fig:eda_length}) shows compact tweets ranging from 2 to 66 words (7 to 300 characters), with a median of 17 words, a mean of 19.17 words, and a 99th percentile of 52 words. Length distributions across all six emotion classes remain tightly aligned around medians of 16--19 words, confirming that sequence length is not a confounding class signal.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{eda_length_distribution.png}
+\caption{Word-count histogram with kernel density estimate and 99th-percentile marker at 52 words (left), and per-class word-count boxplots (right) on the training split.}
+\label{fig:eda_length}
+\end{figure*}
+
+\section{Preprocessing \& Tokenization}
+
+\subsection{Lossless Text Normalization}
+Classical bag-of-words pipelines typically strip stopwords, punctuation, and morphological suffixes via stemming or lemmatization. For contextual transformer encoders, however, removing function words and negations such as \texttt{not}, \texttt{didnt}, \texttt{cant}, or \texttt{never} destroys polarity and syntactic scope~\cite{devlin2019bert}. Consequently, we deliberately preserved all stopwords, negations, and lexical inflections, applying only targeted lossless normalization across all splits:
+\begin{enumerate}
+    \item \textbf{Unicode \& Entity Normalization:} Apply NFKC Unicode normalization followed by \texttt{html.unescape}.
+    \item \textbf{Artifact Stripping:} Remove stray URLs (\texttt{http\textbackslash S+|www.\textbackslash S+}) and 9 leftover HTML scraping tokens (\texttt{hellip}, \texttt{amp}, \texttt{quot}, \texttt{nbsp}, \texttt{rsquo}, \texttt{ldquo}, \texttt{rdquo}, \texttt{lt}, \texttt{gt}) identified during EDA.
+    \item \textbf{Whitespace Normalization:} Collapse consecutive whitespace characters and trim boundary spaces.
+\end{enumerate}
+
+\subsection{Train-Only Deduplication and Leakage Removal}
+To ensure an honest evaluation, we never drop rows from the official validation or test sets. All row-level filtering was strictly confined to the training split, as detailed in Table~\ref{tab:preproc_summary}. Removing 1 exact duplicate, 60 conflicting-label rows (30 ambiguous tweets appearing twice with different labels), and 16 cross-split leakage rows overlapping with validation (5) or test (11) removed 77 noisy/leaked rows, leaving \textbf{15,923 clean training examples} alongside the intact 2,000-sample validation and 2,000-sample test splits.
+
+\begin{table}[!t]
+\centering
+\caption{Train-Only Deduplication and Leakage Removal Summary}
+\label{tab:preproc_summary}
+\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Pipeline Stage} & \textbf{Train Rows} & \textbf{Removed} \\
+\midrule
+Raw Official Train Split                     & 16,000 & 0  \\
+After Removing Empty Strings                 & 16,000 & 0  \\
+After Removing Exact Duplicates              & 15,999 & 1  \\
+After Removing Conflicting-Label Rows        & 15,939 & 60 \\
+After Removing Val/Test Overlap Leakage      & 15,923 & 16 \\
+\midrule
+\textbf{Final Clean Training Split}          & \textbf{15,923} & \textbf{77} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{WordPiece vs.\ SentencePiece Tokenization}
+Model~1 (mBERT) uses a 119,547-token cased WordPiece tokenizer, whereas Model~2 (DeBERTa-v3) uses a 128,000-token SentencePiece tokenizer. Measuring subword sequence lengths (including special tokens) across the cleaned training set yielded a mean of 24.7 tokens (95th pct: 50, 99th pct: 63, max: 83) for mBERT and a more compact mean of 21.5 tokens (95th pct: 44, 99th pct: 56, max: 82) for DeBERTa-v3. Selecting $\texttt{MAX\_LENGTH} = 128$ therefore yields \textbf{0.00\% truncation} for both tokenizers while using \texttt{DataCollatorWithPadding} to avoid wasted computation on padded tokens.
+
+\section{Methodology}
+
+\subsection{Model Architectures}
+Both models are encoder-only transformers equipped with a linear six-class classification head trained via cross-entropy loss:
+\begin{equation}
+\mathcal{L}_{\mathrm{CE}} = -\frac{1}{N}\sum_{i=1}^{N}\sum_{c=0}^{5} y_{i,c}\log \hat{p}_{i,c},
+\end{equation}
+where $y_{i,c}\in\{0,1\}$ is the ground-truth indicator and $\hat{p}_{i,c}$ is the softmax probability for class $c$.
+
+\textbf{Model 1 --- mBERT (\texttt{bert-base-multilingual-cased}):} A 12-layer, 768-hidden-dimension, 12-head transformer encoder totaling 177.9M parameters (177,858,054 trainable)~\cite{devlin2019bert}. Pre-trained on Wikipedia dumps across 104 languages using Masked Language Modeling (MLM) and Next Sentence Prediction (NSP), mBERT serves as the mandatory cross-lingual baseline.
+
+\textbf{Model 2 --- DeBERTa-v3 (\texttt{microsoft/deberta-v3-base}):} A 12-layer, 768-hidden-dimension, 12-head encoder totaling 184.4M parameters (184,426,758 trainable)~\cite{he2023debertav3}. Rather than standard BERT additive positional embeddings and MLM, DeBERTa-v3 separates content and relative-position vectors into disentangled attention matrices and adopts ELECTRA-style Replaced Token Detection (RTD)~\cite{clark2020electra} with gradient-disentangled embedding sharing.
+
+\subsection{Justification for Selecting DeBERTa-v3}
+From the course's Table~1 approved English models---which include RoBERTa~\cite{liu2019roberta}, DistilBERT, XLM-RoBERTa, and DeBERTa-v3---we selected \texttt{microsoft/deberta-v3-base} to maximize architectural and linguistic contrast against mBERT. DistilBERT trades accuracy for compression, while XLM-RoBERTa shares mBERT's multilingual vocabulary dilution across 100 languages. Between monolingual English encoders, RoBERTa retains BERT's standard additive positional attention and MLM objective~\cite{liu2019roberta}, whereas DeBERTa-v3 introduces both disentangled content-position attention and discriminative RTD pre-training over a 128K English SentencePiece vocabulary~\cite{he2023debertav3}. Because RTD trains the encoder on every token position rather than only 15\% masked tokens, DeBERTa-v3 develops sharper contextual representations for subtle syntactic cues and nuanced affect boundaries (such as distinguishing passive \textit{sadness} from directed \textit{anger}) in short tweets.
+
+\subsection{Shared Training Pipeline and Precision Configuration}
+Both models were trained in PyTorch using Hugging Face \texttt{Trainer}~\cite{wolf2020transformers} with a fixed random seed ($\texttt{SEED}=42$) on Kaggle dual Tesla T4 GPUs (2$\times$16\,GB VRAM). Table~\ref{tab:hyperparams} lists the exact hyperparameters. Per supervisor instruction, early stopping was deliberately disabled so that the full 15-epoch optimization and overfitting dynamics could be observed, while setting \texttt{load\_best\_model\_at\_end = True} with \texttt{metric\_for\_best\_model = "macro\_f1"} ensured that the highest-F1 validation checkpoint was evaluated on the held-out test set.
+
+\begin{table}[!t]
+\centering
+\caption{Shared Training Hyperparameters and Precision Configuration}
+\label{tab:hyperparams}
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Hyperparameter} & \textbf{Model 1 (mBERT)} & \textbf{Model 2 (DeBERTa-v3)} \\
+\midrule
+Checkpoint ID            & \texttt{bert-base-multilingual-cased} & \texttt{microsoft/deberta-v3-base} \\
+Trainable Parameters     & 177,858,054 (177.9M) & 184,426,758 (184.4M) \\
+Tokenizer / Max Length   & WordPiece / 128      & SentencePiece / 128 \\
+Optimizer / LR           & AdamW / $2\times 10^{-5}$ & AdamW / $2\times 10^{-5}$ \\
+LR Schedule / Warmup     & Linear decay / 10\%  & Linear decay / 10\% \\
+Batch Size (Effective)   & 16/GPU (32 total)    & 16/GPU (32 total) \\
+Epochs (Total Steps)     & 15 (7,470 steps)     & 15 (7,470 steps) \\
+Weight Decay / Grad Clip & 0.01 / 1.0           & 0.01 / 1.0 \\
+Best Checkpoint Metric   & Val Macro F1         & Val Macro F1 \\
+Floating-Point Precision & FP16                 & FP32 (stability) \\
+Hardware / Seed          & 2$\times$ Tesla T4 / 42 & 2$\times$ Tesla T4 / 42 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Critically, mBERT trained in \texttt{FP16} mixed precision (3.37\,GB peak VRAM), whereas DeBERTa-v3 was trained in \texttt{FP32} (4.38\,GB peak VRAM) because DeBERTa-v3's disentangled attention scaling is known to trigger \texttt{FP16} gradient overflow (\texttt{NaN} loss) on NVIDIA Turing-architecture T4 GPUs.
+
+\subsection{Evaluation Metrics}
+Following the project specification, primary evaluation uses Test Accuracy and Macro-Averaged F1, complemented by Weighted F1 and per-class Precision, Recall, and F1:
+\begin{equation}
+\mathrm{Macro\text{-}F1} = \frac{1}{C}\sum_{c=0}^{C-1}\frac{2\,\mathrm{P}_c\,\mathrm{R}_c}{\mathrm{P}_c + \mathrm{R}_c}, \qquad C=6,
+\end{equation}
+where $\mathrm{P}_c$ and $\mathrm{R}_c$ denote precision and recall for emotion class $c$.
+
+\section{Experimental Results}
+
+\subsection{Overall Model Performance}
+Both transformers exceeded the 70\% course performance requirement by over 18 percentage points on Macro F1 and 22 points on Accuracy. Table~\ref{tab:overall_results} and Fig.~\ref{fig:comparison_charts} present the held-out test-set comparison. DeBERTa-v3 outperformed mBERT in Test Accuracy (93.15\% vs.\ 92.60\%, $+0.55\%$), Weighted F1 (93.15\% vs.\ 92.71\%, $+0.44\%$), and Macro Precision (88.63\% vs.\ 87.18\%, $+1.45\%$). Meanwhile, mBERT recorded slightly higher Macro Recall (90.09\% vs.\ 88.34\%) and a marginally higher Macro F1 by 0.03 percentage points (88.45\% vs.\ 88.42\%). In computational cost, running DeBERTa-v3 in FP32 required 12.1\% longer wall-clock time (2,936.6\,s or 48.94\,min vs.\ 2,620.0\,s or 43.67\,min) and $+1.01$\,GB peak VRAM.
+
+\begin{table}[!t]
+\centering
+\caption{Overall Held-Out Test Performance and Compute Comparison}
+\label{tab:overall_results}
+\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Metric} & \textbf{Model 1 (mBERT)} & \textbf{Model 2 (DeBERTa-v3)} \\
+\midrule
+Test Accuracy (\%)     & 92.60 & \textbf{93.15} \\
+Macro Precision (\%)   & 87.18 & \textbf{88.63} \\
+Macro Recall (\%)      & \textbf{90.09} & 88.34 \\
+Macro F1 (\%)          & \textbf{88.45} & 88.42 \\
+Weighted Precision (\%)& 92.95 & \textbf{93.19} \\
+Weighted Recall (\%)   & 92.60 & \textbf{93.15} \\
+Weighted F1 (\%)       & 92.71 & \textbf{93.15} \\
+\midrule
+Best Val Macro F1 (\%) & \textbf{91.73} (Ep.\ 9) & 91.54 (Ep.\ 8) \\
+Lowest Val Loss        & 0.3689 (Ep.\ 4) & \textbf{0.3538} (Ep.\ 2) \\
+Final Ep.\ 15 Train / Val Loss & 0.0130 / 0.9468 & 0.0251 / 0.9110 \\
+Train Time (s / min)   & \textbf{2,620.0 / 43.67} & 2,936.6 / 48.94 \\
+Peak VRAM (GB)         & \textbf{3.37} (FP16) & 4.38 (FP32) \\
+$>70\%$ Course Check   & PASS & PASS \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{model_comparison_charts.png}
+\caption{Side-by-side held-out test comparison of overall metrics against the 70\% project threshold (left) and per-class F1 scores across all six emotions (right).}
+\label{fig:comparison_charts}
+\end{figure*}
+
+\subsection{Per-Class Test Metrics}
+Table~\ref{tab:per_class} details per-class Precision, Recall, F1, and test support for both models. DeBERTa-v3 achieved higher F1 on five of the six emotion categories: \textit{sadness} ($+0.35\%$), \textit{joy} ($+0.43\%$), \textit{love} ($+0.66\%$), \textit{anger} ($+1.48\%$), and \textit{fear} ($+0.36\%$). However, on the smallest class \textit{surprise} (66 test samples), mBERT achieved a higher recall (83.33\% vs.\ 68.18\%) and F1 (74.83\% vs.\ 71.43\%, $-3.40\%$ delta for DeBERTa-v3), which accounts for the near-tie in Macro F1.
+
+\begin{table*}[!t]
+\centering
+\caption{Per-Class Held-Out Test Precision, Recall, and F1 Comparison ($N=2,000$)}
+\label{tab:per_class}
+\footnotesize
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+\multirow{2}{*}{\textbf{Emotion}} & \multirow{2}{*}{\textbf{Support}} & \multicolumn{3}{c}{\textbf{Model 1: mBERT}} & \multicolumn{3}{c}{\textbf{Model 2: DeBERTa-v3}} & \multirow{2}{*}{\textbf{$\Delta$ F1 (DeBERTa$-$mBERT)}} \\
+\cmidrule(lr){3-5} \cmidrule(lr){6-8}
+ & & \textbf{Prec (\%)} & \textbf{Rec (\%)} & \textbf{F1 (\%)} & \textbf{Prec (\%)} & \textbf{Rec (\%)} & \textbf{F1 (\%)} & \\
+\midrule
+sadness  & 581 & 97.39 & 96.39 & 96.89 & \textbf{97.57} & \textbf{96.90} & \textbf{97.24} & $+0.35$ \\
+joy      & 695 & \textbf{95.86} & 93.38 & 94.61 & 95.10 & \textbf{94.96} & \textbf{95.03} & $+0.43$ \\
+love     & 159 & 79.33 & \textbf{89.31} & 84.02 & \textbf{81.03} & 88.68 & \textbf{84.68} & $+0.66$ \\
+anger    & 275 & 92.00 & 92.00 & 92.00 & \textbf{93.14} & \textbf{93.82} & \textbf{93.48} & $+1.48$ \\
+fear     & 224 & \textbf{90.61} & 86.16 & 88.33 & 89.91 & \textbf{87.50} & \textbf{88.69} & $+0.36$ \\
+surprise &  66 & 67.90 & \textbf{83.33} & \textbf{74.83} & \textbf{75.00} & 68.18 & 71.43 & $-3.40$ \\
+\midrule
+\textbf{Macro Avg}    & \textbf{2,000} & 87.18 & \textbf{90.09} & \textbf{88.45} & \textbf{88.63} & 88.34 & 88.42 & $-0.03$ \\
+\textbf{Weighted Avg} & \textbf{2,000} & 92.95 & 92.60 & 92.71 & \textbf{93.19} & \textbf{93.15} & \textbf{93.15} & $+0.44$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Training Dynamics and Confusion Matrices}
+Figures~\ref{fig:mbert_loss} and~\ref{fig:deberta_loss} plot the 15-epoch training loss, validation loss, and validation Macro F1 trajectories for mBERT and DeBERTa-v3, respectively. Both models rapidly minimize training cross-entropy toward near-zero ($0.0130$ for mBERT, $0.0251$ for DeBERTa-v3 by Epoch~15) while validation loss reaches an early minimum (Epoch~4 at $0.3689$ for mBERT; Epoch~2 at $0.3538$ for DeBERTa-v3) before climbing steadily above $0.91$. Figures~\ref{fig:mbert_cm} and~\ref{fig:deberta_cm} display the absolute and row-normalized confusion matrices on the 2,000-sample test set.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.90\textwidth]{mbert_loss_curves.png}
+\caption{Model~1 (mBERT) 15-epoch training/validation cross-entropy loss curves (left) and validation Macro F1 trajectory (right). Lowest validation loss occurs at Epoch~4 ($0.3689$), whereas peak validation Macro F1 occurs at Epoch~9 (91.73\%).}
+\label{fig:mbert_loss}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.90\textwidth]{deberta_v3_loss_curves.png}
+\caption{Model~2 (DeBERTa-v3) 15-epoch training/validation cross-entropy loss curves (left) and validation Macro F1 trajectory (right). Lowest validation loss occurs at Epoch~2 ($0.3538$), whereas peak validation Macro F1 occurs at Epoch~8 (91.54\%).}
+\label{fig:deberta_loss}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.90\textwidth]{mbert_confusion_matrix.png}
+\caption{Model~1 (mBERT) held-out test confusion matrices in raw counts (left) and row-normalized recall percentages (right).}
+\label{fig:mbert_cm}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.90\textwidth]{deberta_v3_confusion_matrix.png}
+\caption{Model~2 (DeBERTa-v3) held-out test confusion matrices in raw counts (left) and row-normalized recall percentages (right).}
+\label{fig:deberta_cm}
+\end{figure*}
+
+\section{Comparative Discussion \& Error Analysis}
+
+\subsection{Why DeBERTa-v3 Wins Overall Yet Ties on Macro F1}
+DeBERTa-v3 achieves 11 more correct test predictions than mBERT (1,863 vs.\ 1,852 out of 2,000), raising overall Accuracy to 93.15\%, Weighted F1 to 93.15\%, and Macro Precision to 88.63\%, while leading on five of six emotion classes---most notably on \textit{anger} ($+1.48\%$ F1) and \textit{love} ($+0.66\%$ F1). Its English SentencePiece vocabulary and disentangled attention yield cleaner boundary precision on high- and medium-support classes.
+
+Conversely, the 0.03\% difference in Macro F1 (88.45\% mBERT vs.\ 88.42\% DeBERTa-v3) is a statistical tie driven entirely by the 66-sample \textit{surprise} class. Because unweighted macro-averaging assigns one-sixth of the total score to \textit{surprise}, each individual test tweet in that class shifts Macro F1 by roughly $0.25$ percentage points. DeBERTa-v3 predicted \textit{surprise} more conservatively (75.00\% precision, 68.18\% recall; 45/66 correct), misclassifying 11 \textit{surprise} tweets as \textit{fear} and 8 as \textit{joy}, whereas mBERT over-predicted \textit{surprise} (67.90\% precision, 83.33\% recall; 55/66 correct). Thus, mBERT's narrow 0.03\% Macro F1 edge reflects recall variance on 10 minority samples rather than superior semantic representation.
+
+\subsection{The 15-Epoch Overfitting & Loss-vs-F1 Miscalibration Paradox}
+Running all 15 epochs without early stopping exposes an instructive divergence between cross-entropy loss and discrete classification accuracy. As shown in Figs.~\ref{fig:mbert_loss} and~\ref{fig:deberta_loss}, DeBERTa-v3 reaches its minimum validation loss at Epoch~2 ($0.3538$) and mBERT at Epoch~4 ($0.3689$), yet both models' validation Macro F1 continues climbing until Epoch~8 (91.54\%) and Epoch~9 (91.73\%), respectively, and remains near $\approx 91\%$ through Epoch~15 even as validation loss deteriorates to $0.9110$ and $0.9468$.
+
+This loss-versus-F1 miscalibration paradox arises because unregularized cross-entropy pushes logit magnitudes upward after decision boundaries have already stabilized. On correctly classified tweets, pushing predicted probabilities from $0.92$ to $0.999$ yields negligible loss reduction, whereas on the $\sim 6\%$ of genuinely ambiguous or mislabeled tweets, overconfident wrong predictions incur exponentially large $-\log(\hat{p})$ penalties. Consequently, epochs 5--15 degrade probability calibration (producing 0.99+ confidence on errors) even while argmax ranking remains stable. Selecting checkpoints by validation Macro F1 rather than validation loss therefore recovered slightly higher generalization on discrete labels, though training beyond Epoch~4 (or Epoch~2 for DeBERTa-v3) harmed calibration.
+
+\subsection{Model Agreement and Dominant Confusion Pairs}
+Table~\ref{tab:agreement} breaks down test-set agreement across all 2,000 samples. Both models agreed correctly on 1,794 tweets (89.70\%) and failed simultaneously on 79 tweets (3.95\%), while DeBERTa-v3 corrected 69 of mBERT's errors (3.45\%) versus 58 cases where only mBERT succeeded (2.90\%).
+
+\begin{table}[!t]
+\centering
+\caption{Test-Set Prediction Agreement Breakdown ($N=2,000$)}
+\label{tab:agreement}
+\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Agreement Category} & \textbf{Count} & \textbf{Share (\%)} \\
+\midrule
+Both Models Correct                        & 1,794 & 89.70\% \\
+Only DeBERTa-v3 Correct (mBERT Failed)     &    69 &  3.45\% \\
+Only mBERT Correct (DeBERTa-v3 Failed)     &    58 &  2.90\% \\
+Both Models Wrong                          &    79 &  3.95\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Cross-referencing Figs.~\ref{fig:mbert_cm} and~\ref{fig:deberta_cm}, the top confusion pairs are consistent across both architectures:
+\begin{itemize}
+    \item \textbf{\textit{joy} $\leftrightarrow$ \textit{love}:} The single largest error cluster---36 \textit{joy}$\to$\textit{love} and 16 \textit{love}$\to$\textit{joy} errors for mBERT (52 total), reduced slightly to 32 \textit{joy}$\to$\textit{love} and 18 \textit{love}$\to$\textit{joy} for DeBERTa-v3 (50 total).
+    \item \textbf{\textit{fear} $\leftrightarrow$ \textit{surprise}:} 19 \textit{fear}$\to$\textit{surprise} and 7 \textit{surprise}$\to$\textit{fear} for mBERT (26 total), versus 15 and 11 for DeBERTa-v3 (26 total).
+    \item \textbf{\textit{sadness} $\leftrightarrow$ \textit{anger}:} 12 \textit{sadness}$\to$\textit{anger} and 7 \textit{anger}$\to$\textit{sadness} for mBERT (19 total), improved to 9 and 6 for DeBERTa-v3 (15 total).
+\end{itemize}
+
+\subsection{Qualitative Error Analysis on Held-Out Tweets}
+Inspecting \texttt{error\_analysis\_misclassified.csv} reveals four concrete linguistic failure modes:
+\begin{enumerate}
+    \item \textbf{\textit{joy} $\leftrightarrow$ \textit{love} Affect Overlap:} Tweets using affectionate descriptors frequently trigger \textit{love} even when annotated as \textit{joy}, e.g., \textit{``i could feel his breath on me and smell the sweet scent of him''} (gold: \textit{joy}; mBERT: \textit{love} [0.998], DeBERTa-v3: \textit{love} [0.997]). Conversely, \textit{``i walked to school he felt the bounce in his step the overjoyed feelings of youth and the thrill of excitement of coming to school and meeting his beloved friends''} (gold: \textit{love}) was predicted as \textit{joy} by both models (mBERT: 1.000, DeBERTa-v3: 0.994) due to \textit{overjoyed} and \textit{thrill}.
+    \item \textbf{\textit{fear} $\leftrightarrow$ \textit{surprise} Lexical Cue Collision:} In this corpus, words like \textit{weird} and \textit{strange} correlate strongly with \textit{surprise}. Thus, \textit{``i would always have this song stuck in my head after a bombing or incident and then i would feel a bit weird about it...''} (gold: \textit{fear}) fooled both models into predicting \textit{surprise} (0.998 / 0.998). Similarly, \textit{``i was so uncomfortable and feeling weird feelings but wasn t sure if they were contractions...''} (gold: \textit{surprise}) was mapped to \textit{fear} (0.898 / 1.000).
+    \item \textbf{\textit{sadness} $\leftrightarrow$ \textit{anger} Experiencer vs.\ Agent Polarity:} Passive expressions of rejection such as \textit{``i feel hated in cempaka''} (gold: \textit{sadness}) were misclassified as \textit{anger} by both models (0.998 / 0.999) because \textit{hated} strongly activates \textit{anger}. On subtler cases, however, DeBERTa-v3's disentangled attention outperformed mBERT, correctly identifying \textit{``im feeling rather angsty and listless''} as \textit{sadness} (0.9999) where mBERT predicted \textit{anger} (0.9996).
+    \item \textbf{Distant-Supervision Label Noise:} Because \texttt{dair-ai/emotion} was constructed via hashtag distant supervision~\cite{saravia2018carer}, a measurable noise floor exists in gold labels. For example, \textit{``whenever i put myself in others shoes and try to make the person happy''} is labeled \textit{anger} in the test set, yet both models predicted \textit{joy} with 1.000 confidence. Likewise, underspecified fragments like \textit{``i cant help feeling this way''} (gold: \textit{sadness}; both predicted \textit{joy} at $\ge 0.999$) or residual HTML-fragment tweets like \textit{``i feel unprotected a class post count link href http reprogramming in process''} (gold: \textit{sadness}; both predicted \textit{fear} at $\ge 0.999$) lack sufficient semantic context to separate true labels reliably.
+\end{enumerate}
+
+\section{Conclusion \& Limitations}
+This study compared \texttt{bert-base-multilingual-cased} and \texttt{microsoft/deberta-v3-base} on the six-class \texttt{dair-ai/emotion} benchmark under a clean, leakage-audited pipeline. Both models surpassed the 70\% project threshold by wide margins, with DeBERTa-v3 delivering superior Test Accuracy (93.15\% vs.\ 92.60\%), Weighted F1 (93.15\% vs.\ 92.71\%), Macro Precision (88.63\% vs.\ 87.18\%), and F1 across five of six classes, while Macro F1 remained virtually tied (88.42\% vs.\ 88.45\%) due to high variance on the 66-sample \textit{surprise} class.
+
+\textbf{Limitations:} First, the $9.37:1$ class imbalance constrains minority-class recall on \textit{surprise} and \textit{love}. Second, distant-supervision hashtag noise and overlapping lexical cues (\textit{joy}/\textit{love}, \textit{fear}/\textit{surprise}) establish a practical performance ceiling near 93\% accuracy. Third, DeBERTa-v3 required \texttt{FP32} precision on Tesla T4 GPUs to avoid FP16 gradient overflow, increasing training time by 12.1\% and peak VRAM by 30.0\%.
+
+\textbf{Future Work:} Three targeted improvements follow directly from our diagnostics: (1) re-enabling early stopping ($\texttt{patience}=2$) or stopping near Epochs 3--5 to preserve probability calibration; (2) applying label smoothing ($\epsilon = 0.1$) to curb overconfident cross-entropy logits on ambiguous tweets; and (3) evaluating inverse-frequency class-weighted cross-entropy (already scaffolded in our pipeline) to boost \textit{surprise} recall without sacrificing majority-class accuracy.
+
+\section{Individual Contributions}
+Table~\ref{tab:contributions} documents member contributions across data engineering, modeling, evaluation, and technical reporting.
+
+\begin{table}[!t]
+\centering
+\caption{Group Member Contributions (\texttt{Group\_10}, Section 3)}
+\label{tab:contributions}
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}l l X@{}}
+\toprule
+\textbf{Student ID} & \textbf{Member Name} & \textbf{Primary Contributions} \\
+\midrule
+2023-2-60-279 & Zuwayeeria Binte Sharif & Dataset audit \& EDA, lossless preprocessing \& leakage removal pipeline, Model~2 (\texttt{microsoft/deberta-v3-base}) training \& FP32 tuning, evaluation metrics, error analysis, and IEEE report authoring. \\
+% Add any remaining group member rows here before final compilation
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section*{Project Artifacts \& Code Availability}
+\begin{itemize}
+    \item \textbf{Public Kaggle Notebook:} \url{https://www.kaggle.com/code/sifatbin/cse475-fall2026-group10}
+    \item \textbf{Public GitHub Repository:} \url{https://github.com/<YOUR_USERNAME>/CSE475_Fall2026_Group_10}
+\end{itemize}
+
+\balance
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
